@@ -72,6 +72,33 @@
         }
       }
     },
+    "/v1/public/session/menu": {
+      "get": {
+        "tags": [
+          "public"
+        ],
+        "summary": "Session Menu",
+        "description": "Menu for a guest already seated: works even after the table's (timed) QR expired.",
+        "operationId": "session_menu_v1_public_session_menu_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicMenuOut"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/v1/public/tables/{qr_token}/sessions": {
       "post": {
         "tags": [
@@ -848,7 +875,7 @@
           "tables"
         ],
         "summary": "Rotate Qr",
-        "description": "Issue a new QR code; the old printed one stops working (e.g. it was photographed).",
+        "description": "Issue a new QR code (waiters can do this). The old one stops working immediately;\nin timed mode the new one expires after the restaurant's QR time limit.",
         "operationId": "rotate_qr_v1_restaurants__restaurant_id__tables__table_id__rotate_qr_post",
         "security": [
           {
@@ -2427,6 +2454,32 @@
           }
         }
       }
+    },
+    "/v1/public/demo/tables": {
+      "get": {
+        "tags": [
+          "demo"
+        ],
+        "summary": "Demo Tables",
+        "description": "Current QR codes of the demo restaurant's tables, renewing any that expired, so the\ndemo launcher keeps working when that restaurant uses timed QR codes.",
+        "operationId": "demo_tables_v1_public_demo_tables_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DemoTable"
+                  },
+                  "type": "array",
+                  "title": "Response Demo Tables V1 Public Demo Tables Get"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2803,6 +2856,37 @@
         ],
         "title": "DayPoint"
       },
+      "DemoTable": {
+        "properties": {
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "qr_token": {
+            "type": "string",
+            "title": "Qr Token"
+          },
+          "qr_expires_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Qr Expires At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "label",
+          "qr_token",
+          "qr_expires_at"
+        ],
+        "title": "DemoTable"
+      },
       "Dietary": {
         "type": "string",
         "enum": [
@@ -3084,6 +3168,18 @@
             "type": "string",
             "title": "Qr Url"
           },
+          "qr_expires_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Qr Expires At"
+          },
           "session": {
             "anyOf": [
               {
@@ -3103,6 +3199,7 @@
           "is_active",
           "qr_token",
           "qr_url",
+          "qr_expires_at",
           "session"
         ],
         "title": "LiveTable"
@@ -4158,6 +4255,17 @@
             ],
             "title": "Upi Payee Name"
           },
+          "qr_expiry_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Qr Expiry Minutes"
+          },
           "is_active": {
             "type": "boolean",
             "title": "Is Active"
@@ -4174,6 +4282,7 @@
           "prices_include_tax",
           "upi_vpa",
           "upi_payee_name",
+          "qr_expiry_minutes",
           "is_active"
         ],
         "title": "RestaurantOut"
@@ -4252,6 +4361,19 @@
               }
             ],
             "title": "Upi Payee Name"
+          },
+          "qr_expiry_minutes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 1440.0,
+                "minimum": 5.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Qr Expiry Minutes"
           }
         },
         "type": "object",
@@ -4318,6 +4440,18 @@
           "qr_url": {
             "type": "string",
             "title": "Qr Url"
+          },
+          "qr_expires_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Qr Expires At"
           }
         },
         "type": "object",

@@ -24,6 +24,9 @@ class Restaurant(UUIDPrimaryKey, Timestamps, Base):
     # Where UPI payments go. When unset, guests see a clearly-marked demo QR.
     upi_vpa: Mapped[str | None] = mapped_column(String(100))
     upi_payee_name: Mapped[str | None] = mapped_column(String(100))
+    # QR mode. None = printed codes that never change. A number = timed codes: each table's
+    # QR expires this many minutes after it is issued and changes whenever a table is closed.
+    qr_expiry_minutes: Mapped[int | None] = mapped_column(Integer)
     # Per-restaurant running counter for human-friendly order numbers ("Order #42").
     order_seq: Mapped[int] = mapped_column(Integer, server_default="0")
     is_active: Mapped[bool] = mapped_column(Boolean, server_default="true")
@@ -52,6 +55,8 @@ class DiningTable(UUIDPrimaryKey, TenantScoped, Timestamps, Base):
     seats: Mapped[int | None] = mapped_column(Integer)
     # Random, unguessable token printed in the QR code. Rotate it to invalidate old QRs.
     qr_token: Mapped[str] = mapped_column(String(64), unique=True)
+    # Only set in timed-QR mode; after this, the code can no longer be used to join the table.
+    qr_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     is_active: Mapped[bool] = mapped_column(Boolean, server_default="true")
 
 

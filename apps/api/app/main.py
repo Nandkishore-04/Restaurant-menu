@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.api.v1 import (
+    demo,
     health,
     menu,
     orders,
@@ -59,6 +60,7 @@ def create_app() -> FastAPI:
         staff,
         stats,
         platform,
+        demo,
     ):
         app.include_router(module.router)
     return app

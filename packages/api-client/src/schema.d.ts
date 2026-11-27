@@ -38,6 +38,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/public/session/menu": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Session Menu
+         * @description Menu for a guest already seated: works even after the table's (timed) QR expired.
+         */
+        get: operations["session_menu_v1_public_session_menu_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/public/tables/{qr_token}/sessions": {
         parameters: {
             query?: never;
@@ -299,7 +319,8 @@ export interface paths {
         put?: never;
         /**
          * Rotate Qr
-         * @description Issue a new QR code; the old printed one stops working (e.g. it was photographed).
+         * @description Issue a new QR code (waiters can do this). The old one stops working immediately;
+         *     in timed mode the new one expires after the restaurant's QR time limit.
          */
         post: operations["rotate_qr_v1_restaurants__restaurant_id__tables__table_id__rotate_qr_post"];
         delete?: never;
@@ -704,6 +725,27 @@ export interface paths {
         patch: operations["update_restaurant_v1_platform_restaurants__restaurant_id__patch"];
         trace?: never;
     };
+    "/v1/public/demo/tables": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Demo Tables
+         * @description Current QR codes of the demo restaurant's tables, renewing any that expired, so the
+         *     demo launcher keeps working when that restaurant uses timed QR codes.
+         */
+        get: operations["demo_tables_v1_public_demo_tables_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -857,6 +899,15 @@ export interface components {
             /** Orders */
             orders: number;
         };
+        /** DemoTable */
+        DemoTable: {
+            /** Label */
+            label: string;
+            /** Qr Token */
+            qr_token: string;
+            /** Qr Expires At */
+            qr_expires_at: string | null;
+        };
         /**
          * Dietary
          * @enum {string}
@@ -987,6 +1038,8 @@ export interface components {
             qr_token: string;
             /** Qr Url */
             qr_url: string;
+            /** Qr Expires At */
+            qr_expires_at: string | null;
             session: components["schemas"]["LiveSession"] | null;
         };
         /** MemberOut */
@@ -1375,6 +1428,8 @@ export interface components {
             upi_vpa: string | null;
             /** Upi Payee Name */
             upi_payee_name: string | null;
+            /** Qr Expiry Minutes */
+            qr_expiry_minutes: number | null;
             /** Is Active */
             is_active: boolean;
         };
@@ -1392,6 +1447,8 @@ export interface components {
             upi_vpa?: string | null;
             /** Upi Payee Name */
             upi_payee_name?: string | null;
+            /** Qr Expiry Minutes */
+            qr_expiry_minutes?: number | null;
         };
         /** TableCreate */
         TableCreate: {
@@ -1417,6 +1474,8 @@ export interface components {
             qr_token: string;
             /** Qr Url */
             qr_url: string;
+            /** Qr Expires At */
+            qr_expires_at?: string | null;
         };
         /** TableUpdate */
         TableUpdate: {
@@ -1527,6 +1586,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    session_menu_v1_public_session_menu_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicMenuOut"];
                 };
             };
         };
@@ -2908,6 +2987,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    demo_tables_v1_public_demo_tables_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DemoTable"][];
                 };
             };
         };

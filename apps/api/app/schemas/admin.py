@@ -35,6 +35,7 @@ class LiveTable(BaseModel):
     is_active: bool
     qr_token: str
     qr_url: str
+    qr_expires_at: datetime | None
     session: LiveSession | None
 
 

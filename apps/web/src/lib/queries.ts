@@ -14,15 +14,26 @@ function handleSessionEnd(qr: string, err: unknown): never {
   throw err;
 }
 
-export function useMenu(qr: string) {
+export function useMenu(qr: string, session: GuestSession | null) {
   return useQuery<PublicMenu, ApiError>({
-    queryKey: ["menu", qr],
-    queryFn: () =>
-      unwrap(
+    queryKey: ["menu", qr, session?.sessionId ?? null],
+    queryFn: async () => {
+      // Seated guests load the menu through their session, so it keeps working after the
+      // table's timed QR code expires. If their session ended, fall back to the QR code.
+      if (session) {
+        try {
+          return await unwrap(api.GET("/v1/public/session/menu", { headers: bearer(session.token) }));
+        } catch (e) {
+          if (!(e instanceof ApiError && (e.status === 401 || e.status === 410))) throw e;
+          clearGuestSession(qr);
+        }
+      }
+      return unwrap(
         api.GET("/v1/public/tables/{qr_token}/menu", { params: { path: { qr_token: qr } } }),
-      ),
+      );
+    },
     refetchInterval: 60_000, // pick up "sold out" changes
-    retry: (count, err) => err.status !== 404 && count < 2,
+    retry: (count, err) => err.status !== 404 && err.status !== 410 && count < 2,
   });
 }
 

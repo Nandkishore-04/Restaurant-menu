@@ -88,6 +88,7 @@ async def live_tables(db: AsyncSession) -> list[LiveTable]:
                 is_active=t.is_active,
                 qr_token=t.qr_token,
                 qr_url=qr_url(t),
+                qr_expires_at=t.qr_expires_at,
                 session=live,
             )
         )

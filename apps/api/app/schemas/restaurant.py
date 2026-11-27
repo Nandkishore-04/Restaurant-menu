@@ -1,3 +1,4 @@
+from datetime import datetime
 from uuid import UUID
 
 from pydantic import BaseModel, Field
@@ -25,6 +26,8 @@ class RestaurantUpdate(BaseModel):
     # Send null to clear and go back to the demo QR.
     upi_vpa: str | None = Field(default=None, pattern=UPI_VPA_PATTERN)
     upi_payee_name: str | None = Field(default=None, max_length=100)
+    # null = printed QR codes that never change; minutes = timed codes (see services/qr.py)
+    qr_expiry_minutes: int | None = Field(default=None, ge=5, le=1440)
 
 
 class RestaurantOut(ORMModel):
@@ -37,6 +40,7 @@ class RestaurantOut(ORMModel):
     prices_include_tax: bool
     upi_vpa: str | None
     upi_payee_name: str | None
+    qr_expiry_minutes: int | None
     is_active: bool
 
 
@@ -57,3 +61,4 @@ class TableOut(ORMModel):
     is_active: bool
     qr_token: str
     qr_url: str
+    qr_expires_at: datetime | None = None

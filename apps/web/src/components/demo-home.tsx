@@ -1,13 +1,25 @@
 "use client";
 
+import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useState, useSyncExternalStore, type ReactNode } from "react";
+import { api, unwrap } from "@/lib/api";
 import { DASHBOARD_URL, DEMO_TABLES } from "@/lib/config";
 import { QrCode } from "./qr-code";
 
 /** Client-demo launcher: one link that opens every side of the product. */
 export function DemoHome() {
-  const [table, setTable] = useState(DEMO_TABLES[0]);
+  // Live codes from the API (they change when tables use timed QR codes); env list as fallback.
+  const live = useQuery({
+    queryKey: ["demo-tables"],
+    queryFn: async () =>
+      (await unwrap(api.GET("/v1/public/demo/tables"))).map((t) => ({ label: t.label, token: t.qr_token })),
+    refetchInterval: 60_000,
+    retry: 1,
+  });
+  const tables = live.data?.length ? live.data.slice(0, 3) : DEMO_TABLES;
+  const [picked, setPicked] = useState<string | null>(null);
+  const table = tables.find((t) => t.label === picked) ?? tables[0];
   // Absolute link so the QR works when scanned from another phone.
   const origin = useSyncExternalStore(
     noopSubscribe,
@@ -43,16 +55,16 @@ export function DemoHome() {
           subtitle="A guest at the table"
           text="Browse the menu, add to one shared cart with your family, send the order to the kitchen and pay by UPI or cash."
         >
-          {DEMO_TABLES.length > 1 && (
+          {tables.length > 1 && (
             <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="Choose a table">
-              {DEMO_TABLES.map((t) => (
+              {tables.map((t) => (
                 <button
-                  key={t.token}
+                  key={t.label}
                   type="button"
-                  aria-pressed={table?.token === t.token}
-                  onClick={() => setTable(t)}
+                  aria-pressed={table?.label === t.label}
+                  onClick={() => setPicked(t.label)}
                   className={`h-8 rounded-full border px-3.5 text-sm font-medium ${
-                    table?.token === t.token ? "border-brand bg-brand text-brand-ink" : "border-border bg-surface"
+                    table?.label === t.label ? "border-brand bg-brand text-brand-ink" : "border-border bg-surface"
                   }`}
                 >
                   Table {t.label}

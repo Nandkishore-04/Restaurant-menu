@@ -36,6 +36,13 @@ export function TablePrint() {
           Print
         </button>
       </div>
+      {restaurant?.qr_expiry_minutes ? (
+        <p className="mx-auto mb-5 max-w-4xl rounded-xl bg-[#fdf3e7] px-6 py-3 text-sm text-[#7a5a2e] print:hidden">
+          Timed QR codes are on: these cards stop working when a table is closed or after{" "}
+          {restaurant.qr_expiry_minutes} minutes. Show codes from the Tables page instead, or switch to printed codes in
+          Settings.
+        </p>
+      ) : null}
       {tables.isPending && <p className="px-6 text-[#6b6f76]">Loading…</p>}
       <div className="mx-auto grid max-w-4xl grid-cols-1 gap-6 px-6 pb-10 sm:grid-cols-2 print:grid-cols-2 print:gap-0 print:p-0">
         {list.map((t) => (

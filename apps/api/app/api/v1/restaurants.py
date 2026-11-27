@@ -1,13 +1,13 @@
 """Restaurant onboarding, tables and table sessions (staff only)."""
 
-import secrets
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, status
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import FLOOR_STAFF, MENU_EDITORS, Pub, Staff, require_member
 from app.core.config import get_settings
@@ -30,6 +30,7 @@ from app.schemas.restaurant import (
     TableOut,
 )
 from app.services.errors import Conflict, NotFound
+from app.services.qr import issue_qr
 from app.services.realtime import session_channel
 
 router = APIRouter(prefix="/v1", tags=["restaurants"])
@@ -38,7 +39,10 @@ router = APIRouter(prefix="/v1", tags=["restaurants"])
 def _table_out(table: DiningTable) -> TableOut:
     return TableOut.model_validate(
         {
-            **{c: getattr(table, c) for c in ("id", "label", "seats", "is_active", "qr_token")},
+            **{
+                c: getattr(table, c)
+                for c in ("id", "label", "seats", "is_active", "qr_token", "qr_expires_at")
+            },
             "qr_url": f"{get_settings().public_web_url}/t/{table.qr_token}",
         }
     )
@@ -81,11 +85,27 @@ async def update_restaurant(restaurant_id: UUID, body: RestaurantUpdate) -> Rest
         for field in ("name", "tax_rate_bps", "prices_include_tax"):
             if changes.get(field, 0) is None:
                 del changes[field]
+        was_timed = restaurant.qr_expiry_minutes is not None
         for field, value in changes.items():
             setattr(restaurant, field, value)
+        if "qr_expiry_minutes" in changes:
+            await _apply_qr_mode(db, restaurant, was_timed)
         await db.flush()
         await db.refresh(restaurant)
     return restaurant
+
+
+async def _apply_qr_mode(db: AsyncSession, restaurant: Restaurant, was_timed: bool) -> None:
+    """Switching to timed: existing codes (e.g. printed cards) expire after the new limit.
+    Switching to printed: no code expires any more."""
+    tables = (await db.scalars(select(DiningTable))).all()
+    if restaurant.qr_expiry_minutes and not was_timed:
+        until = datetime.now(UTC) + timedelta(minutes=restaurant.qr_expiry_minutes)
+        for t in tables:
+            t.qr_expires_at = until
+    elif restaurant.qr_expiry_minutes is None:
+        for t in tables:
+            t.qr_expires_at = None
 
 
 @router.get("/me/restaurants", response_model=list[MyRestaurantOut])
@@ -113,12 +133,9 @@ async def my_restaurants(staff: Staff) -> list[MyRestaurantOut]:
 async def create_table(restaurant_id: UUID, body: TableCreate) -> TableOut:
     try:
         async with tenant_session(restaurant_id) as db:
-            table = DiningTable(
-                restaurant_id=restaurant_id,
-                label=body.label,
-                seats=body.seats,
-                qr_token=secrets.token_urlsafe(16),
-            )
+            restaurant = (await db.execute(select(Restaurant))).scalar_one()
+            table = DiningTable(restaurant_id=restaurant_id, label=body.label, seats=body.seats)
+            issue_qr(table, restaurant)
             db.add(table)
             await db.flush()
             await db.refresh(table)
@@ -157,4 +174,10 @@ async def close_session(
             session.status = SessionStatus.CLOSED
             session.closed_at = datetime.now(UTC)
             await db.execute(delete(CartItem).where(CartItem.session_id == session_id))
+            # Timed QR mode: the leaving party's code (or a photo of it) stops working.
+            restaurant = (await db.execute(select(Restaurant))).scalar_one()
+            if restaurant.qr_expiry_minutes:
+                table = await db.get(DiningTable, session.table_id)
+                if table is not None:
+                    issue_qr(table, restaurant)
     await pub.publish(session_channel(session_id), "session_closed", {})

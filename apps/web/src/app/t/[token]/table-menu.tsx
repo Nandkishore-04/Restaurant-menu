@@ -18,10 +18,23 @@ type MenuItem = Schemas["MenuItemOut"];
 
 export function TableMenu() {
   const { token: qr } = useParams<{ token: string }>();
-  const menu = useMenu(qr);
   const session = useGuestSession(qr);
+  const menu = useMenu(qr, session);
 
   if (menu.isPending) return <MenuSkeleton />;
+  if (menu.isError && menu.error.status === 410) {
+    return (
+      <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center px-6 text-center">
+        <p className="mx-auto grid size-16 place-items-center rounded-full bg-brand-soft text-3xl" aria-hidden>
+          ⏱
+        </p>
+        <h1 className="mt-5 font-display text-2xl font-semibold">This QR code has expired</h1>
+        <p className="mt-2 text-muted">
+          For your safety, table QR codes change after each visit. Please ask your waiter to show you the new one.
+        </p>
+      </main>
+    );
+  }
   if (menu.isError) {
     const notFound = menu.error.status === 404;
     return (

@@ -14,21 +14,36 @@ const VPA_RE = /^[a-zA-Z0-9.\-_]{2,256}@[a-zA-Z][a-zA-Z0-9]{1,63}$/;
 export function SettingsPage() {
   const { rid } = useParams<{ rid: string }>();
   const { restaurant, canEditMenu } = useMyRestaurant(rid);
+  // Lives outside the form: saving remounts the form, which would drop its own messages.
+  const [toast, flash] = useFlash();
   if (!restaurant) return <p className="p-8 text-muted">Loading…</p>;
   if (!canEditMenu) return <p className="p-8 text-muted">Only owners and managers can change settings.</p>;
   // Remount the form when the saved values change so it starts from the server state.
-  return <SettingsForm key={JSON.stringify(restaurant)} rid={rid} restaurant={restaurant} />;
+  return (
+    <>
+      <SettingsForm key={JSON.stringify(restaurant)} rid={rid} restaurant={restaurant} flash={flash} />
+      {toast}
+    </>
+  );
 }
 
-function SettingsForm({ rid, restaurant: r }: { rid: string; restaurant: Schemas["RestaurantOut"] }) {
+function SettingsForm({
+  rid,
+  restaurant: r,
+  flash,
+}: {
+  rid: string;
+  restaurant: Schemas["RestaurantOut"];
+  flash: (text: string, error?: boolean) => void;
+}) {
   const qc = useQueryClient();
-  const [toast, flash] = useFlash();
   const [name, setName] = useState(r.name);
   const [logo, setLogo] = useState(r.logo_url ?? "");
   const [gst, setGst] = useState(String(r.tax_rate_bps / 100));
   const [inclusive, setInclusive] = useState(r.prices_include_tax);
   const [vpa, setVpa] = useState(r.upi_vpa ?? "");
   const [payee, setPayee] = useState(r.upi_payee_name ?? "");
+  const [qrMinutes, setQrMinutes] = useState<number | null>(r.qr_expiry_minutes ?? null);
 
   const gstNum = Number(gst);
   const gstOk = gst.trim() !== "" && !Number.isNaN(gstNum) && gstNum >= 0 && gstNum <= 28;
@@ -40,7 +55,8 @@ function SettingsForm({ rid, restaurant: r }: { rid: string; restaurant: Schemas
     Math.round(gstNum * 100) !== r.tax_rate_bps ||
     inclusive !== r.prices_include_tax ||
     (vpa.trim() || null) !== (r.upi_vpa ?? null) ||
-    (payee.trim() || null) !== (r.upi_payee_name ?? null);
+    (payee.trim() || null) !== (r.upi_payee_name ?? null) ||
+    qrMinutes !== (r.qr_expiry_minutes ?? null);
 
   const save = useMutation({
     mutationFn: () =>
@@ -54,6 +70,7 @@ function SettingsForm({ rid, restaurant: r }: { rid: string; restaurant: Schemas
             prices_include_tax: inclusive,
             upi_vpa: vpa.trim() || null,
             upi_payee_name: payee.trim() || null,
+            qr_expiry_minutes: qrMinutes,
           },
         }),
       ),
@@ -161,8 +178,64 @@ function SettingsForm({ rid, restaurant: r }: { rid: string; restaurant: Schemas
             Double-check the UPI ID: guests&apos; money goes straight to it. Leave it empty to use the demo QR.
           </p>
         </Card>
+
+        <Card
+          className="mt-5"
+          title="Table QR codes"
+          actions={qrMinutes ? <Badge tone="brand">Timed</Badge> : <Badge>Printed</Badge>}
+        >
+          <div className="grid gap-3 sm:grid-cols-2" role="radiogroup" aria-label="QR code mode">
+            {[
+              {
+                timed: false,
+                title: "Printed",
+                text: "Each table keeps the same QR code, so you can print table cards. Staff can still replace a code anytime.",
+              },
+              {
+                timed: true,
+                title: "Timed (more secure)",
+                text: "A table's QR changes every time it is closed and expires after a time limit. Waiters show it to guests on their phone or a table tablet.",
+              },
+            ].map((o) => {
+              const selected = o.timed === (qrMinutes !== null);
+              return (
+                <button
+                  key={o.title}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  onClick={() => setQrMinutes(o.timed ? (qrMinutes ?? 60) : null)}
+                  className={`rounded-xl border p-4 text-left ${selected ? "border-brand bg-brand/10" : "border-border"}`}
+                >
+                  <span className="block font-semibold">{o.title}</span>
+                  <span className="mt-1 block text-sm text-muted">{o.text}</span>
+                </button>
+              );
+            })}
+          </div>
+          {qrMinutes !== null && (
+            <label className="mt-4 flex flex-wrap items-center gap-3 text-sm font-medium">
+              A new QR code stops working after
+              <select
+                value={qrMinutes}
+                onChange={(e) => setQrMinutes(Number(e.target.value))}
+                className="h-10 rounded-lg border border-border bg-surface-2 px-3"
+              >
+                {[15, 30, 60, 120, 240].map((m) => (
+                  <option key={m} value={m}>
+                    {m < 60 ? `${m} minutes` : `${m / 60} hour${m > 60 ? "s" : ""}`}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <p className="mt-3 text-xs text-muted">
+            {qrMinutes !== null
+              ? "Guests already seated keep ordering after the code expires; it only stops new people from joining with an old code. Printed cards will stop working."
+              : "Tip: switch to Timed if photos of table QR codes could be misused for fake orders."}
+          </p>
+        </Card>
       </form>
-      {toast}
     </div>
   );
 }

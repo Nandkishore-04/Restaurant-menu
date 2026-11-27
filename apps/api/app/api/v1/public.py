@@ -8,7 +8,7 @@ from sqlalchemy import select
 from app.api.deps import Guest, Pub
 from app.core.security import issue_guest_token
 from app.db.session import system_session, tenant_session
-from app.models import MenuCategory, MenuItem
+from app.models import DiningTable, MenuCategory, MenuItem, Restaurant
 from app.schemas.menu import CategoryOut, MenuItemOut, PublicMenuOut
 from app.schemas.ordering import (
     CartItemAdd,
@@ -22,16 +22,14 @@ from app.schemas.payments import BillOut, PaymentCreate, PaymentOut
 from app.services import cart as cart_svc
 from app.services import orders as order_svc
 from app.services import payments as pay_svc
+from app.services.errors import NotFound
 from app.services.realtime import restaurant_channel, session_channel
 from app.services.sessions import get_open_session, get_or_open_session, resolve_qr_token
 
 router = APIRouter(prefix="/v1/public", tags=["public"])
 
 
-@router.get("/tables/{qr_token}/menu", response_model=PublicMenuOut)
-async def get_menu(qr_token: str) -> PublicMenuOut:
-    async with system_session() as db:
-        restaurant, table = await resolve_qr_token(db, qr_token)
+async def _menu(restaurant: Restaurant, table: DiningTable) -> PublicMenuOut:
     async with tenant_session(restaurant.id) as db:
         categories = (
             await db.scalars(
@@ -57,6 +55,25 @@ async def get_menu(qr_token: str) -> PublicMenuOut:
             for c in categories
         ],
     )
+
+
+@router.get("/tables/{qr_token}/menu", response_model=PublicMenuOut)
+async def get_menu(qr_token: str) -> PublicMenuOut:
+    async with system_session() as db:
+        restaurant, table = await resolve_qr_token(db, qr_token)
+    return await _menu(restaurant, table)
+
+
+@router.get("/session/menu", response_model=PublicMenuOut)
+async def session_menu(guest: Guest) -> PublicMenuOut:
+    """Menu for a guest already seated: works even after the table's (timed) QR expired."""
+    async with tenant_session(guest.restaurant_id) as db:
+        session = await get_open_session(db, guest.session_id)
+        table = await db.get(DiningTable, session.table_id)
+        restaurant = (await db.execute(select(Restaurant))).scalar_one()
+    if table is None or not restaurant.is_active:
+        raise NotFound("This table is not accepting orders")
+    return await _menu(restaurant, table)
 
 
 @router.post(

@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import DiningTable, Restaurant, SessionStatus, TableSession
 from app.services.errors import Gone, NotFound
+from app.services.qr import qr_expired
 
 
 async def resolve_qr_token(db: AsyncSession, qr_token: str) -> tuple[Restaurant, DiningTable]:
@@ -22,6 +23,8 @@ async def resolve_qr_token(db: AsyncSession, qr_token: str) -> tuple[Restaurant,
     restaurant, table = row
     if not restaurant.is_active or not table.is_active:
         raise NotFound("This table is not accepting orders")
+    if qr_expired(table):
+        raise Gone("This QR code has expired. Please ask your waiter for a new one.")
     return restaurant, table
 
 

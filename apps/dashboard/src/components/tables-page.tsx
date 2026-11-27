@@ -18,7 +18,7 @@ type LiveTable = Schemas["LiveTable"];
 
 export function TablesPage() {
   const { rid } = useParams<{ rid: string }>();
-  const { canEditMenu } = useMyRestaurant(rid);
+  const { canEditMenu, canTakePayments, restaurant } = useMyRestaurant(rid);
   const qc = useQueryClient();
   const now = useNow(30_000);
   const [toast, flash] = useFlash();
@@ -45,7 +45,11 @@ export function TablesPage() {
       if (!response.ok) throw new Error("Could not close the table");
     },
     onSuccess: () => {
-      flash(`${closing?.label} is free for the next guests`);
+      flash(
+        restaurant?.qr_expiry_minutes
+          ? `${closing?.label} is free. Its QR code was replaced for the next guests.`
+          : `${closing?.label} is free for the next guests`,
+      );
       setClosing(null);
       void refresh();
     },
@@ -111,11 +115,16 @@ export function TablesPage() {
         <QrDialog
           rid={rid}
           table={showQr}
-          canEdit={canEditMenu}
+          restaurantName={restaurant?.name ?? ""}
+          canRotate={canTakePayments}
           onClose={() => setShowQr(null)}
           onRotated={(t) => {
             setShowQr(t);
-            flash(`New QR code for ${t.label}. Reprint it: the old one no longer works.`);
+            flash(
+              t.qr_expires_at
+                ? `New QR code for ${t.label}. The old one no longer works.`
+                : `New QR code for ${t.label}. Reprint its card: the old one no longer works.`,
+            );
             void refresh();
           }}
           onError={(e) => flash(errorText(e), true)}
@@ -175,6 +184,7 @@ function TableCard({
   onClose: () => void;
 }) {
   const s = t.session;
+  const qr = qrTimeLeft(t.qr_expires_at, now);
   const state = !t.is_active
     ? { label: "Inactive", tone: "muted" as const, ring: "border-border opacity-60" }
     : !s
@@ -191,6 +201,9 @@ function TableCard({
         <div>
           <h2 className="font-display text-2xl font-semibold">{t.label}</h2>
           <p className="text-xs text-muted">{t.seats ? `${t.seats} seats` : "Seats not set"}</p>
+          {qr && (
+            <p className={`mt-1 text-xs font-medium ${qr.expired ? "text-danger" : "text-muted"}`}>{qr.text}</p>
+          )}
         </div>
         <Badge tone={state.tone}>{state.label}</Badge>
       </div>
@@ -316,24 +329,40 @@ function TableEditor({
   );
 }
 
+/** "23 min left" / "Expired" for timed codes; null for printed (never-expiring) codes. */
+function qrTimeLeft(expiresAt: string | null | undefined, now: number): { text: string; expired: boolean } | null {
+  if (!expiresAt) return null;
+  const mins = Math.ceil((new Date(expiresAt).getTime() - now) / 60_000);
+  if (mins <= 0) return { text: "QR expired", expired: true };
+  if (mins < 60) return { text: `QR expires in ${mins} min`, expired: false };
+  const h = Math.floor(mins / 60);
+  return { text: `QR expires in ${h} h ${mins % 60} min`, expired: false };
+}
+
 function QrDialog({
   rid,
+  restaurantName,
   table,
-  canEdit,
+  canRotate,
   onClose,
   onRotated,
   onError,
   onCopied,
 }: {
   rid: string;
+  restaurantName: string;
   table: LiveTable;
-  canEdit: boolean;
+  canRotate: boolean;
   onClose: () => void;
   onRotated: (t: LiveTable) => void;
   onError: (e: unknown) => void;
   onCopied: () => void;
 }) {
+  const now = useNow(10_000);
   const [confirmRotate, setConfirmRotate] = useState(false);
+  const [fullScreen, setFullScreen] = useState(false);
+  const timed = table.qr_expires_at != null;
+  const left = qrTimeLeft(table.qr_expires_at, now);
   const rotate = useMutation({
     mutationFn: () =>
       unwrap(
@@ -343,10 +372,38 @@ function QrDialog({
       ),
     onSuccess: (t) => {
       setConfirmRotate(false);
-      onRotated({ ...table, qr_token: t.qr_token, qr_url: t.qr_url });
+      onRotated({ ...table, qr_token: t.qr_token, qr_url: t.qr_url, qr_expires_at: t.qr_expires_at ?? null });
     },
     onError,
   });
+  // Timed codes are meant to change: no "are you sure". Printed ones would invalidate a card.
+  const askNew = () => (timed ? rotate.mutate() : setConfirmRotate(true));
+
+  if (fullScreen) {
+    return (
+      <div className="fixed inset-0 z-[70] flex flex-col items-center justify-center bg-white p-6 text-center text-[#16181d]" role="dialog" aria-modal aria-label={`QR code for ${table.label}`}>
+        <p className="text-xs font-semibold tracking-[0.25em] text-[#9a7542] uppercase">{restaurantName}</p>
+        <p className="mt-2 font-display text-5xl font-semibold">Table {table.label}</p>
+        <div className={`relative mt-6 ${left?.expired ? "opacity-20" : ""}`}>
+          <QrImage value={table.qr_url} size={Math.min(360, typeof window === "undefined" ? 360 : window.innerWidth - 80)} />
+        </div>
+        <p className="mt-6 text-xl font-semibold">Scan to see the menu &amp; order</p>
+        {left && (
+          <p className={`mt-2 text-sm ${left.expired ? "font-semibold text-[#b42318]" : "text-[#6b6f76]"}`}>{left.text}</p>
+        )}
+        <div className="mt-8 flex gap-3">
+          {canRotate && left?.expired && (
+            <button type="button" disabled={rotate.isPending} onClick={() => rotate.mutate()} className="h-12 rounded-xl bg-[#1e3a33] px-6 font-semibold text-white">
+              New QR code
+            </button>
+          )}
+          <button type="button" onClick={() => setFullScreen(false)} className="h-12 rounded-xl border border-[#e4e1da] px-6 font-semibold">
+            Done
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <Modal
@@ -355,7 +412,7 @@ function QrDialog({
       footer={
         confirmRotate ? (
           <>
-            <span className="flex-1 text-sm text-warn">The printed code on the table will stop working.</span>
+            <span className="flex-1 text-sm text-warn">The printed card on this table will stop working.</span>
             <button type="button" onClick={() => setConfirmRotate(false)} className={btn.ghost}>
               Keep
             </button>
@@ -365,23 +422,33 @@ function QrDialog({
           </>
         ) : (
           <>
-            {canEdit && (
-              <button type="button" onClick={() => setConfirmRotate(true)} className={btn.ghost}>
-                Replace code…
+            {canRotate && (
+              <button type="button" disabled={rotate.isPending} onClick={askNew} className={timed ? btn.secondary : btn.ghost}>
+                {rotate.isPending ? "Creating…" : "New QR code"}
               </button>
             )}
             <span className="flex-1" />
-            <Link href={`/r/${rid}/tables/print?table=${table.id}`} target="_blank" className={`${btn.secondary} inline-flex items-center`}>
-              Print card
-            </Link>
+            {!timed && (
+              <Link href={`/r/${rid}/tables/print?table=${table.id}`} target="_blank" className={`${btn.ghost} inline-flex items-center`}>
+                Print card
+              </Link>
+            )}
+            <button type="button" disabled={left?.expired} onClick={() => setFullScreen(true)} className={btn.primary}>
+              Show to guests
+            </button>
           </>
         )
       }
     >
       <div className="flex flex-col items-center">
-        <div className="rounded-2xl bg-white p-3">
+        <div className={`relative rounded-2xl bg-white p-3 ${left?.expired ? "opacity-30" : ""}`}>
           <QrImage value={table.qr_url} size={220} />
         </div>
+        {left && (
+          <p className={`mt-3 text-sm font-semibold ${left.expired ? "text-danger" : "text-warn"}`}>
+            {left.expired ? "This QR code has expired. Create a new one for the next guests." : left.text}
+          </p>
+        )}
         <button
           type="button"
           onClick={async () => {
@@ -392,14 +459,15 @@ function QrDialog({
               onError(new Error("Couldn't copy the link"));
             }
           }}
-          className="mt-4 max-w-full truncate rounded-full bg-surface-2 px-3 py-1.5 font-mono text-xs"
+          className="mt-3 max-w-full truncate rounded-full bg-surface-2 px-3 py-1.5 font-mono text-xs"
           title="Copy link"
         >
           {table.qr_url}
         </button>
         <p className="mt-3 text-center text-sm text-muted">
-          Guests scan this to open {table.label}&apos;s menu. Use &ldquo;Replace code&rdquo; if a photo of it is being
-          misused.
+          {timed
+            ? `Timed QR: it changes when the table is closed and stops working after its time limit. Guests already seated aren't affected.`
+            : `Printed QR: it stays the same until someone creates a new one. Use "New QR code" if a photo of it is being misused.`}
         </p>
       </div>
     </Modal>

@@ -32,6 +32,8 @@ class Settings(BaseSettings):
     public_web_url: str = "http://localhost:3000"
     # Staff dashboard; used to build invite links.
     dashboard_url: str = "http://localhost:3001"
+    # Client demos only: lets /v1/public/demo/tables hand out this restaurant's current QR codes.
+    demo_restaurant_slug: str | None = None
     cors_origins: list[str] = ["http://localhost:3000", "http://localhost:3001"]
 
 
